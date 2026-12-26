@@ -11,10 +11,10 @@ const release = loadRelease(config.release);
 const page = name => readFileSync(resolve(website, 'dist-production', name), 'utf8');
 
 test('下载页展示同一份获准正式 APK 的版本、文件大小和摘要', () => {
-  assert.equal(release.versionName, '1.0.0');
-  assert.equal(release.versionCode, 25);
-  assert.equal(release.sizeBytes, 26813393);
-  assert.equal(release.sha256, '26a0fed1a81286bf60bd7ba405c077fde0e5214c4be7267112ea8eaf936d4d55');
+  assert.equal(release.versionName, '1.0.1');
+  assert.equal(release.versionCode, 26);
+  assert.equal(release.sizeBytes, 26846167);
+  assert.equal(release.sha256, 'a01753490f29a1e4896360ad1aeea3bbdc660db3474f34f4e92e6478f239d78e');
   const html = page('download/index.html');
   assert.ok(html.includes(`href="${release.apkUrl}" download="${release.apkFilename}"`));
   assert.ok(html.includes(`href="${release.latestReleaseUrl}"`));
@@ -22,7 +22,7 @@ test('下载页展示同一份获准正式 APK 的版本、文件大小和摘要
   assert.ok(html.includes(`id="apk-sha256" tabindex="0">${release.sha256}</code>`));
   assert.ok(html.includes(`Android ${release.minAndroidVersion}+`));
   assert.ok(html.includes(`${release.sizeMiB} MiB`));
-  assert.ok(html.includes('26,813,393 字节'));
+  assert.ok(html.includes('26,846,167 字节'));
   assert.ok(html.includes('正式签名版本'));
   for (const name of ['往来记账', '联系人管理', '日历与统计', '日期提醒', '本地备份']) assert.ok(html.includes(name));
   assert.ok(html.includes('备份包含联系人和礼金记录，不包含独立提醒及应用设置'));
@@ -58,7 +58,7 @@ test('复制摘要只加载同源脚本，其余页面继续禁止脚本，未�
 test('不接受错误的仓库、版本地址、文件名或无效校验信息', () => {
   for (const change of [
     { apkUrl: 'https://example.com/app.apk' },
-    { apkUrl: release.apkUrl.replace('/v1.0.0/', '/v2.0.0/') },
+    { apkUrl: release.apkUrl.replace('/v1.0.1/', '/v2.0.0/') },
     { apkFilename: 'app-debug.apk' },
     { releaseUrl: release.latestReleaseUrl },
     { checksumUrl: 'https://example.com/SHA256SUMS.txt' },
