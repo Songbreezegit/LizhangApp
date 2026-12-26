@@ -2,13 +2,13 @@
 
 礼账是一款记录人情礼金往来的 Android 应用。记下收礼与送礼，整理联系人和重要日期，数据保存在本机，无需注册账号。
 
-[下载 Android 版](https://lizhang.songisle.xyz/download/) · [GitHub 发行记录](https://github.com/Songbreezegit/LizhangApp/releases/latest) · [官方网站](https://lizhang.songisle.xyz/)
+[下载 Android 版](https://github.com/Songbreezegit/LizhangApp/releases/download/v1.0.1/LiZhang-v1.0.1-26-release.apk) · [GitHub 发行记录](https://github.com/Songbreezegit/LizhangApp/releases/latest) · [官方网站](https://lizhang.songisle.xyz/)
 
 ## 下载与安装
 
-支持 **Android 8.0 及以上**。当前正式版及校验信息以[官网下载页](https://lizhang.songisle.xyz/download/)为准。
+当前正式版为 **v1.0.1（26）**，支持 **Android 8.0 及以上**。从 [GitHub 发行页](https://github.com/Songbreezegit/LizhangApp/releases/tag/v1.0.1) 或[松屿作品页](https://songisle.xyz/zh/?project=lizhang)下载新版。
 
-在官网下载页选择「下载 Android 版」，下载后按照系统提示安装。已使用正式版的用户可直接覆盖安装。
+下载 APK 后按系统提示安装。已使用 v1.0.0 正式版的用户可直接覆盖安装。可用[校验文件](https://github.com/Songbreezegit/LizhangApp/releases/download/v1.0.1/SHA256SUMS.txt)核对 SHA-256。
 
 ## 主要功能
 
@@ -62,4 +62,4 @@ APP 备案号：渝ICP备2026025309号-2A
 
 协作要求见 [AGENTS.md](AGENTS.md)，官网构建方式见 [官网说明](website/README.md)。
 
-发行与验证记录见 [v1.0.0 公开发行交付](docs/v1.0.0-public-release-handover.md)，早期开发记录归档于 [历史说明](docs/archive/README-2026-11-04.md)。
+发行与验证记录见 [v1.0.1](docs/v1.0.1-public-release-handover.md) 和 [v1.0.0](docs/v1.0.0-public-release-handover.md)。早期开发记录归档于[历史说明](docs/archive/README-2026-11-04.md)。
