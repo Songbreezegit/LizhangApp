@@ -39,7 +39,11 @@ data class ContactImportUiState(
     val importResult: ContactImportResult? = null,
     val error: ContactImportError? = null,
     val loaded: Boolean = false,
+    val selectableKeys: Set<String> = contacts.selectablePhones(),
 )
+
+private fun List<ContactImportCandidate>.selectablePhones() =
+    asSequence().filterNot { it.exists }.map { it.contact.phone }.toSet()
 
 class ContactImportViewModel(
     private val deviceRepository: DeviceContactRepository,
@@ -64,20 +68,27 @@ class ContactImportViewModel(
 
     fun load() {
         if (state.value.permissionState != ContactPermissionState.GRANTED || state.value.isLoading) return
+        searchJob?.cancel()
         state.update { it.copy(isLoading = true, error = null) }
         loadJob = viewModelScope.launch {
             try {
                 val raw = deviceRepository.readContacts()
-                val existing = contactRepository.observeContacts().first()
-                val candidates = withContext(computationDispatcher) {
-                    val index = ContactImportRules.DuplicateIndex(existing)
-                    ContactImportRules.candidates(raw).map { ContactImportCandidate(it, index.status(it)) }
+                val (candidates, selectable, selected) = withContext(computationDispatcher) {
+                    val index = ContactImportRules.DuplicateIndex(contactRepository.observeContacts().first())
+                    val rows = ContactImportRules.candidates(raw).map { ContactImportCandidate(it, index.status(it)) }
+                    // 同名候选允许手动选择，但不能默认选中。没有同名时复用同一集合。
+                    val selectable = rows.selectablePhones()
+                    val selected = if (rows.any { it.status == ContactImportStatus.POSSIBLE_DUPLICATE }) {
+                        rows.asSequence().filter { it.status == ContactImportStatus.NEW }.map { it.contact.phone }.toSet()
+                    } else selectable
+                    Triple(rows, selectable, selected)
                 }
                 state.update { it.copy(
                     isLoading = false, loaded = true, contacts = candidates,
-                    selectedKeys = candidates.filter { it.status == ContactImportStatus.NEW }.map { it.contact.phone }.toSet(),
+                    visibleContacts = if (it.query.isBlank()) candidates else emptyList(),
+                    selectableKeys = selectable, selectedKeys = selected,
                 ) }
-                updateQuery(state.value.query)
+                if (state.value.query.isNotBlank()) updateQuery(state.value.query)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: SecurityException) {
@@ -89,12 +100,17 @@ class ContactImportViewModel(
     }
 
     fun updateQuery(query: String) {
-        state.update { it.copy(query = query) }
         searchJob?.cancel()
+        val term = query.trim()
+        if (term.isEmpty()) {
+            state.update { it.copy(query = query, visibleContacts = it.contacts) }
+            return
+        }
+        state.update { it.copy(query = query) }
+        if (state.value.isLoading) return
         searchJob = viewModelScope.launch {
             val contacts = state.value.contacts
             val visible = withContext(computationDispatcher) {
-                val term = query.trim()
                 val phoneTerm = ContactImportRules.normalizePhone(term)
                 contacts.filter {
                     it.contact.name.contains(term, ignoreCase = true) || it.contact.phone.contains(term) ||
@@ -106,15 +122,13 @@ class ContactImportViewModel(
     }
 
     fun toggle(phone: String) = state.update { current ->
-        if (current.isImporting || current.contacts.none { it.contact.phone == phone && !it.exists }) current
+        if (current.isImporting || phone !in current.selectableKeys) current
         else current.copy(selectedKeys = if (phone in current.selectedKeys) current.selectedKeys - phone else current.selectedKeys + phone)
     }
 
     /** 全选始终作用于整个候选集合，搜索不会丢失其他选择。 */
     fun selectAll(selected: Boolean) = state.update {
-        if (it.isImporting) it else it.copy(selectedKeys = if (selected) {
-            it.contacts.filterNot { row -> row.exists }.map { row -> row.contact.phone }.toSet()
-        } else emptySet())
+        if (it.isImporting) it else it.copy(selectedKeys = if (selected) it.selectableKeys else emptySet())
     }
 
     fun importSelected() {

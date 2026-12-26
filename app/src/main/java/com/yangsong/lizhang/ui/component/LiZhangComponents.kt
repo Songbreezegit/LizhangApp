@@ -2,6 +2,8 @@ package com.yangsong.lizhang.ui.component
 import dev.chrisbanes.haze.HazeState
 import com.yangsong.lizhang.ui.mapper.eventDisplayLabel
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
@@ -9,17 +11,24 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.*
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.yangsong.lizhang.R
 import com.yangsong.lizhang.core.util.*
+import com.yangsong.lizhang.domain.contact.ContactImportRules
 import com.yangsong.lizhang.domain.model.*
 import com.yangsong.lizhang.ui.mapper.labelRes
 import com.yangsong.lizhang.ui.navigation.AppDestination
@@ -52,10 +61,14 @@ fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifi
         colors = ButtonDefaults.buttonColors(containerColor = container, contentColor = content,
             disabledContainerColor = if (loading) container else MaterialTheme.colorScheme.surfaceContainerHighest,
             disabledContentColor = if (loading) content else MaterialTheme.colorScheme.onSurface.copy(alpha = GlassTokens.DisabledAlpha))) {
-        if (loading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = content)
-        else {
-            icon?.let { Icon(it, null, tint = featureIconColor()); Spacer(Modifier.width(8.dp)) }
-            Text(text, fontWeight = FontWeight.SemiBold)
+        Crossfade(loading, animationSpec = tween(120), label = "操作进度") { busy ->
+            Box(contentAlignment = Alignment.Center) {
+                if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = content)
+                else Row(verticalAlignment = Alignment.CenterVertically) {
+                    icon?.let { Icon(it, null, tint = featureIconColor()); Spacer(Modifier.width(8.dp)) }
+                    Text(text, fontWeight = FontWeight.SemiBold)
+                }
+            }
         }
     }
 }
@@ -78,66 +91,126 @@ fun EventTypeSelector(selected: EventType, onSelected: (EventType) -> Unit,
             EventType.entries.forEach { type ->
                 GlassChip(type == selected && customEventName.isNullOrBlank(), { onSelected(type) }, { Text(stringResource(type.labelRes())) })
             }
-            GlassChip(selected == EventType.OTHER && !customEventName.isNullOrBlank(), onCustomClick,
-                { Text(customEventName ?: stringResource(R.string.event_custom_action)) })
+            val customLabel = customEventName ?: stringResource(R.string.event_custom_action)
+            GlassChip(selected == EventType.OTHER && !customEventName.isNullOrBlank(), onCustomClick, {
+                Crossfade(customLabel, animationSpec = tween(140), label = "自定义事件名称") { label ->
+                    Text(label, if (label == customLabel) Modifier else Modifier.clearAndSetSemantics {})
+                }
+            })
         }
     }
 }
 
 @Composable fun AmountSummaryCard(label:String,amount:Long,modifier:Modifier=Modifier,tint:Color=MaterialTheme.colorScheme.primary){GlassCard(modifier,shape=RoundedCornerShape(GlassTokens.Radius)){Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){Text(label,color=MaterialTheme.colorScheme.onSurfaceVariant);Text(com.yangsong.lizhang.ui.mapper.displayAmount(amount),color=tint,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)}}}
+/** 先测量本地化的完整金额，窄屏和大字号使用上下两张卡片。 */
+@Composable
+internal fun LedgerSummaryPair(receivedLabel: String, received: Long, givenLabel: String, given: Long) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val measurer = rememberTextMeasurer()
+        val density = LocalDensity.current
+        val column = (constraints.maxWidth - with(density) { 10.dp.roundToPx() }) / 2 -
+            with(density) { 36.dp.roundToPx() }
+        val style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+        val receivedText = com.yangsong.lizhang.ui.mapper.displayAmount(received)
+        val givenText = com.yangsong.lizhang.ui.mapper.displayAmount(given)
+        val stacked = density.fontScale >= 1.2f || listOf(receivedText, givenText).any {
+            measurer.measure(it, style, softWrap = false, maxLines = 1).size.width > column
+        }
+        if (stacked) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                AmountSummaryCard(receivedLabel, received, Modifier.fillMaxWidth(), MaterialTheme.colorScheme.primary)
+                AmountSummaryCard(givenLabel, given, Modifier.fillMaxWidth(), MaterialTheme.colorScheme.secondary)
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                AmountSummaryCard(receivedLabel, received, Modifier.weight(1f), MaterialTheme.colorScheme.primary)
+                AmountSummaryCard(givenLabel, given, Modifier.weight(1f), MaterialTheme.colorScheme.secondary)
+            }
+        }
+    }
+}
+
 private val compoundSurnames=listOf("欧阳","司马","上官","诸葛","东方","皇甫","尉迟","公孙","慕容","司徒")
 private fun contactSurname(name:String):String{val clean=name.trim();if(clean.isBlank())return "";compoundSurnames.firstOrNull{clean.startsWith(it)}?.let{return it};return clean.first().toString().uppercase()}
 @Composable fun ContactAvatar(name:String,size:androidx.compose.ui.unit.Dp,modifier:Modifier=Modifier,tint:Color=MaterialTheme.colorScheme.secondary){Surface(modifier.size(size),shape=CircleShape,color=tint.copy(alpha=.10f)){Box(contentAlignment=Alignment.Center){val surname=contactSurname(name).ifEmpty { stringResource(R.string.contact_avatar_fallback) };Text(surname,color=tint,style=if(surname.length>1)MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)}}}
 @Composable
 fun GiftRecordListItem(item: GiftRecordWithContact, onClick: (() -> Unit)? = null) {
     val click = if (onClick == null) Modifier else Modifier.pressClickable(onClick = onClick)
-    val tint = if (item.record.direction == GiftDirection.RECEIVED) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
+    val received = item.record.direction == GiftDirection.RECEIVED
+    val tint = if (received) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
+    val badge = if (received) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer
+    val labelColor = if (received) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer
     val amount = stringResource(
         if (item.record.direction == GiftDirection.RECEIVED) R.string.amount_received else R.string.amount_given,
         com.yangsong.lizhang.ui.mapper.displayAmount(item.record.amountInCents),
     )
-    val largeText = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.2f
+    val width = LocalWindowInfo.current.containerSize.width
+    val density = LocalDensity.current
+    val largeText = density.fontScale >= 1.2f || width in 1 until with(density) { 360.dp.roundToPx() } ||
+        amount.length > 12
     Row(click.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        ContactAvatar(item.contactName, 52.dp, tint = tint)
+        ContactAvatar(item.contactName, 44.dp, tint = tint)
         Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(item.contactName, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Bold, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 Spacer(Modifier.width(8.dp))
-                Text(stringResource(item.record.direction.labelRes()), Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                    style = MaterialTheme.typography.labelSmall, color = tint)
+                Text(stringResource(item.record.direction.labelRes()),
+                    Modifier.background(badge, RoundedCornerShape(7.dp)).padding(horizontal = 7.dp, vertical = 2.dp),
+                    style = MaterialTheme.typography.labelSmall, color = labelColor)
             }
             Text(stringResource(R.string.record_event_date, item.record.eventDisplayLabel(), com.yangsong.lizhang.ui.mapper.displayDate(item.record.eventDate)),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             if (largeText) Text(amount, color = tint, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         }
-        if (!largeText) Text(amount, Modifier.widthIn(max = 150.dp), color = tint,
+        if (!largeText) Text(amount, Modifier.padding(start = 8.dp).widthIn(max = 150.dp), color = tint,
             style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
     }
 }
 @Composable
-fun ContactListItem(summary: ContactLedgerSummary, enabled: Boolean = true, onClick: () -> Unit) {
+fun ContactListItem(
+    summary: ContactLedgerSummary,
+    enabled: Boolean = true,
+    selected: Boolean? = null,
+    onClick: () -> Unit,
+) {
     val largeText = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.2f
     val amountColor = if (summary.netInCents >= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
-    Row(Modifier.fillMaxWidth().pressClickable(enabled = enabled, onClick = onClick).padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+    val phone = summary.contact.phone
+    val subtitle = if (selected != null && phone != null) {
+        remember(phone) { ContactImportRules.maskPhone(phone) }
+    } else phone ?: summary.contact.relationship
+    val action = if (selected == null) Modifier.pressClickable(enabled = enabled, onClick = onClick)
+        else Modifier.pressToggleable(selected, enabled = enabled, role = Role.Checkbox) { onClick() }
+    val highlight = if (selected == true) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = .5f) else Color.Transparent
+    Row(
+        Modifier.fillMaxWidth().background(highlight).then(action).padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         ContactAvatar(summary.contact.name, 44.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(summary.contact.name, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge,
                 maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            Text(summary.contact.phone ?: summary.contact.relationship.orEmpty(), color = MaterialTheme.colorScheme.onSurfaceVariant,
+            if (!subtitle.isNullOrBlank()) Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             if (largeText) {
                 Text(stringResource(R.string.contact_net_amount, stringResource(R.string.contact_net), com.yangsong.lizhang.ui.mapper.displayAmount(summary.netInCents)),
                     color = amountColor, style = MaterialTheme.typography.bodyMedium)
             }
         }
-        if (!largeText) Column(horizontalAlignment = Alignment.End) {
+        if (!largeText) Column(Modifier.padding(horizontal = 6.dp).widthIn(max = 132.dp), horizontalAlignment = Alignment.End) {
             Text(com.yangsong.lizhang.ui.mapper.displayAmount(summary.netInCents), fontWeight = FontWeight.SemiBold, color = amountColor)
             Text(stringResource(R.string.contact_net), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
         }
-        Icon(LiZhangIcons.ChevronRight, null, tint = featureIconColor())
+        // 切换管理时只替换尾部图标，整行作为一个选择目标，姓名与金额无需反复排版。
+        Crossfade(targetState = selected != null, animationSpec = tween(140), label = "联系人选择标记") { selecting ->
+            Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                if (selecting) GlassCheckbox(selected == true, onCheckedChange = null, enabled = enabled)
+                else Icon(LiZhangIcons.ChevronRight, null, tint = featureIconColor())
+            }
+        }
     }
 }
 @Composable fun PageIllustration(@DrawableRes image:Int,modifier:Modifier=Modifier){Image(illustrationPainter(image),null,modifier.clip(RoundedCornerShape(GlassTokens.Radius)),contentScale=ContentScale.Fit)}

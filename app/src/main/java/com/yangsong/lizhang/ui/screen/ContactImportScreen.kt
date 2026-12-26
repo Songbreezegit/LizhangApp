@@ -6,6 +6,7 @@ import com.yangsong.lizhang.ui.component.AppScaffold
 import com.yangsong.lizhang.ui.component.GlassTextButton
 import com.yangsong.lizhang.ui.component.GlassButton
 import com.yangsong.lizhang.ui.component.GlassCard
+import com.yangsong.lizhang.ui.component.ledgerItemMotion
 
 import android.Manifest
 import android.app.Activity
@@ -20,7 +21,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
@@ -167,47 +168,52 @@ fun ContactImportContent(
             }
         },
     ) { padding ->
-        LazyColumn(
-            Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item { Text(stringResource(R.string.contact_import_privacy), style = MaterialTheme.typography.bodySmall) }
-            if (state.permissionState != ContactPermissionState.GRANTED) {
-                item {
-                    Text(stringResource(if (state.permissionState == ContactPermissionState.BLOCKED) R.string.contact_import_permission_blocked else R.string.contact_import_permission_denied))
-                    GlassButton(onClick = onPermission) {
-                        Text(stringResource(if (state.permissionState == ContactPermissionState.BLOCKED) R.string.contact_import_settings else R.string.contact_import_authorize))
+        // 撤销权限时直接销毁旧列表，不让通讯录内容继续参与退场动画。
+        key(state.permissionState == ContactPermissionState.GRANTED) {
+            LazyColumn(
+                Modifier.fillMaxSize().padding(padding),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                item(key = "通讯录隐私") { Text(stringResource(R.string.contact_import_privacy), style = MaterialTheme.typography.bodySmall) }
+                if (state.permissionState != ContactPermissionState.GRANTED) {
+                    item(key = "通讯录权限") {
+                        Text(stringResource(if (state.permissionState == ContactPermissionState.BLOCKED) R.string.contact_import_permission_blocked else R.string.contact_import_permission_denied))
+                        GlassButton(onClick = onPermission) {
+                            Text(stringResource(if (state.permissionState == ContactPermissionState.BLOCKED) R.string.contact_import_settings else R.string.contact_import_authorize))
+                        }
+                        GlassTextButton(onClick = onBack) { Text(stringResource(R.string.contact_import_back)) }
                     }
-                    GlassTextButton(onClick = onBack) { Text(stringResource(R.string.contact_import_back)) }
-                }
-            } else if (state.isLoading) {
-                item { Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
-            } else {
-                item {
-                    Text(stringResource(R.string.contact_import_description))
-                    AppTextField(state.query, onQuery, stringResource(R.string.contact_import_search))
-                    Row {
-                        GlassTextButton(onClick = { onSelectAll(true) }, enabled = !state.isImporting) { Text(stringResource(R.string.contact_import_select_all)) }
-                        GlassTextButton(onClick = { onSelectAll(false) }, enabled = !state.isImporting) { Text(stringResource(R.string.contact_import_deselect_all)) }
+                } else if (state.isLoading) {
+                    item(key = "通讯录加载") { Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
+                } else {
+                    item(key = "通讯录搜索") {
+                        Text(stringResource(R.string.contact_import_description))
+                        AppTextField(state.query, onQuery, stringResource(R.string.contact_import_search))
+                        Row {
+                            GlassTextButton(onClick = { onSelectAll(true) }, enabled = !state.isImporting) { Text(stringResource(R.string.contact_import_select_all)) }
+                            GlassTextButton(onClick = { onSelectAll(false) }, enabled = !state.isImporting) { Text(stringResource(R.string.contact_import_deselect_all)) }
+                        }
                     }
-                }
-                state.error?.let { error ->
-                    item {
-                        Text(stringResource(if (error == ContactImportError.READ) R.string.contact_import_read_failed else R.string.contact_import_failed), color = MaterialTheme.colorScheme.error)
-                        if (error == ContactImportError.READ) GlassTextButton(onClick = onRetry) { Text(stringResource(R.string.action_retry)) }
+                    state.error?.let { error ->
+                        item(key = "通讯录错误") {
+                            Column(Modifier.ledgerItemMotion(this)) {
+                                Text(stringResource(if (error == ContactImportError.READ) R.string.contact_import_read_failed else R.string.contact_import_failed), color = MaterialTheme.colorScheme.error)
+                                if (error == ContactImportError.READ) GlassTextButton(onClick = onRetry) { Text(stringResource(R.string.action_retry)) }
+                            }
+                        }
                     }
-                }
-                if (state.loaded && state.contacts.isEmpty()) {
-                    item { Text(stringResource(R.string.contact_import_empty)) }
-                } else if (state.loaded && state.contacts.all { it.exists }) {
-                    item { Text(stringResource(R.string.contact_import_all_exist)) }
-                }
-                if (state.contacts.isNotEmpty() && state.visibleContacts.isEmpty()) {
-                    item { Text(stringResource(R.string.contact_no_result)) }
-                }
-                items(state.visibleContacts, key = { it.contact.phone }) { row ->
-                    ContactImportRow(row, row.contact.phone in state.selectedKeys, !state.isImporting, onToggle)
+                    if (state.loaded && state.contacts.isEmpty()) {
+                        item(key = "通讯录为空") { Text(stringResource(R.string.contact_import_empty), Modifier.ledgerItemMotion(this)) }
+                    } else if (state.loaded && state.selectableKeys.isEmpty()) {
+                        item(key = "通讯录全部已存在") { Text(stringResource(R.string.contact_import_all_exist), Modifier.ledgerItemMotion(this)) }
+                    }
+                    if (state.contacts.isNotEmpty() && state.visibleContacts.isEmpty()) {
+                        item(key = "通讯录无结果") { Text(stringResource(R.string.contact_no_result), Modifier.ledgerItemMotion(this)) }
+                    }
+                    items(state.visibleContacts, key = { it.contact.phone }, contentType = { "导入候选" }) { row ->
+                        ContactImportRow(row, row.contact.phone in state.selectedKeys, !state.isImporting, onToggle, Modifier.ledgerItemMotion(this))
+                    }
                 }
             }
         }
@@ -215,19 +221,29 @@ fun ContactImportContent(
 }
 
 @Composable
-private fun ContactImportRow(row: ContactImportCandidate, selected: Boolean, enabled: Boolean, onToggle: (String) -> Unit) {
-    GlassCard(Modifier.fillMaxWidth()) {
+private fun ContactImportRow(
+    row: ContactImportCandidate,
+    selected: Boolean,
+    enabled: Boolean,
+    onToggle: (String) -> Unit,
+    modifier: Modifier,
+) {
+    val maskedPhone = remember(row.contact.phone) { ContactImportRules.maskPhone(row.contact.phone) }
+    GlassCard(modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().pressToggleable(selected, enabled = enabled && !row.exists, role = Role.Checkbox) { onToggle(row.contact.phone) }.padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             GlassCheckbox(selected, onCheckedChange = null, enabled = enabled && !row.exists)
-            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(row.contact.name, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
                     color = if (row.exists) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
-                Text(ContactImportRules.maskPhone(row.contact.phone), style = MaterialTheme.typography.bodySmall)
-                if (row.exists) Text(stringResource(R.string.contact_import_exists), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (row.status == ContactImportStatus.POSSIBLE_DUPLICATE) Text(stringResource(R.string.contact_import_same_name), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(maskedPhone, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (row.exists) Text(stringResource(R.string.contact_import_exists),
+                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (row.status == ContactImportStatus.POSSIBLE_DUPLICATE) Text(stringResource(R.string.contact_import_same_name),
+                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             }
         }
     }

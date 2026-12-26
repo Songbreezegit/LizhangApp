@@ -1,6 +1,8 @@
 package com.yangsong.lizhang.flow
 
 import android.content.Context
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.core.app.ApplicationProvider
@@ -25,6 +27,17 @@ import org.junit.runner.RunWith
 class ContactImportFlowInstrumentedTest {
     @get:org.junit.Rule(order = 0) val acceptedPrivacy = com.yangsong.lizhang.fixtures.AcceptedPrivacyRule()
     @get:Rule(order = 1) val compose = createComposeRule()
+
+    private fun tab(label: String) = compose.onNode(
+        hasContentDescription(label) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab),
+    )
+
+    private fun startNavigation(container: AppContainer) {
+        compose.setChineseContent { LiZhangTheme { LiZhangNavGraph(container, guideEnabled = false) } }
+        compose.waitUntil(10_000) { compose.onNodeWithTag("首页列表").isDisplayed() }
+        tab("联系人").performClick()
+        compose.onNodeWithTag("联系人添加菜单").assertIsDisplayed().performClick()
+    }
 
     @Test fun 拒绝及永久拒绝显示对应操作且不影响返回() {
         val state = androidx.compose.runtime.mutableStateOf(ContactImportUiState(permissionState = ContactPermissionState.DENIED))
@@ -86,9 +99,7 @@ class ContactImportFlowInstrumentedTest {
         val container = AppContainer(context, DeviceContactRepository { listOf(DeviceContact(1, "流程导入虚构测试", "+12025550123")) })
         runBlocking { container.contactRepository.observeContacts().first().filter { it.phone == "+12025550123" }.forEach { container.contactRepository.delete(it) } }
         try {
-            compose.setContent { LiZhangTheme { LiZhangNavGraph(container) } }
-            compose.onNodeWithText("联系人").performClick()
-            compose.onNodeWithTag("联系人添加菜单").performClick()
+            startNavigation(container)
             compose.onNodeWithText("通讯录导入").performClick()
             compose.waitUntil(10_000) { compose.onAllNodesWithText("导入 1 位联系人").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText("导入 1 位联系人").performClick()
@@ -100,20 +111,18 @@ class ContactImportFlowInstrumentedTest {
     }
     @Test fun 手动添加导航返回及主导航恢复搜索状态() {
         val container = AppContainer(ApplicationProvider.getApplicationContext<Context>(), DeviceContactRepository { emptyList() })
-        compose.setContent { LiZhangTheme { LiZhangNavGraph(container) } }
-        compose.onNodeWithText("联系人").performClick()
-        compose.onNodeWithTag("联系人添加菜单").performClick()
+        startNavigation(container)
         compose.onNodeWithText("手动添加").performClick()
         compose.onNodeWithText("保存联系人").assertExists()
         compose.onNodeWithContentDescription("返回").performClick()
         compose.onNodeWithTag("联系人添加菜单").assertIsDisplayed()
         compose.onNode(hasSetTextAction()).performTextInput("虚构搜索")
-        compose.onNodeWithText("首页").performClick()
-        compose.onNodeWithText("联系人").performClick()
+        tab("首页").performClick()
+        tab("联系人").performClick()
         compose.onNodeWithText("虚构搜索").assertExists()
         compose.onNodeWithText("手动添加").assertDoesNotExist()
-        compose.onNodeWithText("我的").performClick()
-        compose.onNodeWithText("联系人").performClick()
+        tab("我的").performClick()
+        tab("联系人").performClick()
         compose.onNodeWithTag("联系人添加菜单").assertIsDisplayed()
     }
 }

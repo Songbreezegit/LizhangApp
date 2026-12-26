@@ -54,7 +54,7 @@ fun FrostedYearMenu(
         items(years, key = { it }) { year ->
             val selected = year == selectedYear
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                Modifier.ledgerItemMotion(this).fillMaxWidth().heightIn(min = 48.dp)
                     .testTag("年份选项-$year")
                     .pressSelectable(selected, role = Role.RadioButton, onClick = { onYearSelected(year) })
                     .padding(horizontal = 14.dp, vertical = 6.dp),

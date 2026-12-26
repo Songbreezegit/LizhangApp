@@ -13,6 +13,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.Layout
@@ -23,6 +24,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -68,13 +70,14 @@ fun HomeContent(
     var yearButtonBounds by remember { mutableStateOf(Rect.Zero) }
     var pageBounds by remember { mutableStateOf(Rect.Zero) }
     BackHandler(yearMenuExpanded) { yearMenuExpanded = false }
-    LaunchedEffect(listState) {
+    LaunchedEffect(listState, yearMenuExpanded) {
+        if (!yearMenuExpanded) return@LaunchedEffect
         snapshotFlow { Triple(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, listState.isScrollInProgress) }
             .drop(1).collect { yearMenuExpanded = false }
     }
     Box(Modifier.fillMaxSize()
         .onGloballyPositioned { pageBounds = it.boundsInRoot() }
-        .pointerInput(yearMenuExpanded, yearButtonBounds) {
+        .pointerInput(Unit) {
             // 在子控件消费事件之前观察外部触摸；不消费事件，保留页面滚动与原有点击。
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -93,45 +96,51 @@ fun HomeContent(
                     Modifier.fillMaxSize().padding(padding).testTag("首页列表"),
                     state = listState,
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 124.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    item { HomeHeader({ onNavigate(AppDestination.Search) }, { onNavigate(AppDestination.Notifications) }) }
-                    item {
+                    item(key = "首页标题") {
+                        HomeHeader({ onNavigate(AppDestination.Search) }, { onNavigate(AppDestination.Notifications) })
+                        Spacer(Modifier.height(16.dp))
+                    }
+                    item(key = "年度汇总") {
                         HeroSummaryCard(state, onYearSelected, yearMenuExpanded,
                             onExpandedChange = { yearMenuExpanded = it },
                             onButtonBounds = { yearButtonBounds = it })
+                        Spacer(Modifier.height(16.dp))
                     }
-                    item {
+                    item(key = "快捷入口") {
                         QuickActions(
                             onReceived = { onNavigate(AppDestination.ReceivedRecords) },
                             onGiven = { onNavigate(AppDestination.GivenRecords) },
                             onCalendar = { onNavigate(AppDestination.Calendar) },
                             onStats = { onNavigate(AppDestination.Statistics) },
                         )
+                        Spacer(Modifier.height(16.dp))
                     }
-                    item {
-                        GlassCard(shape = RoundedCornerShape(GlassTokens.Radius)) {
-                            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                    Text(stringResource(R.string.home_recent), Modifier.weight(1f),
-                                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                                    GlassTextButton({ onNavigate(AppDestination.Search) }) {
-                                        Text(stringResource(R.string.action_all), style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                }
-                                if (state.recentRecords.isEmpty()) {
-                                    RecentRecordsEmptyState { onNavigate(AppDestination.AddGift) }
-                                } else {
-                                    state.recentRecords.take(4).forEachIndexed { index, item ->
-                                        GiftRecordListItem(item) { onRecordClick(item.record.id) }
-                                        if (index < state.recentRecords.take(4).lastIndex) {
-                                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .65f))
-                                        }
-                                    }
-                                }
+                    val recent = state.recentRecords.take(4)
+                    item(key = "近期往来标题") {
+                        Row(
+                            Modifier.fillMaxWidth().continuousGlassCardRow(0, 2)
+                                .padding(horizontal = 16.dp).padding(top = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(stringResource(R.string.home_recent), Modifier.weight(1f),
+                                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            GlassTextButton({ onNavigate(AppDestination.Search) }) {
+                                Text(stringResource(R.string.action_all), style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
+                    }
+                    if (recent.isEmpty()) {
+                        item(key = "近期往来为空") {
+                            Column(Modifier.ledgerItemMotion(this).fillMaxWidth().continuousGlassCardRow(1, 2)
+                                .padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
+                                RecentRecordsEmptyState { onNavigate(AppDestination.AddGift) }
+                            }
+                        }
+                    }
+                    itemsIndexed(recent, key = { _, item -> item.record.id }, contentType = { _, _ -> "礼金记录" }) { i, item ->
+                        LedgerRecordRow(item, i, recent.size, onRecordClick, hasHeader = true)
                     }
                 }
             }
@@ -167,6 +176,7 @@ private fun HeroSummaryCard(
 ) {
     val expandedDescription = stringResource(if (yearMenuExpanded) R.string.state_expanded else R.string.state_collapsed)
     val anchor = remember { YearMenuAnchor() }
+    val progress = rememberMenuProgress(yearMenuExpanded)
     Layout(modifier = Modifier.fillMaxWidth(), content = {
         GlassCard(Modifier.fillMaxWidth().testTag("年度收支卡片"), shape = RoundedCornerShape(GlassTokens.Radius)) {
             Column(Modifier.fillMaxWidth().padding(20.dp)) {
@@ -236,15 +246,18 @@ private fun HeroSummaryCard(
                     fontWeight = FontWeight.Medium)
             }
         }
-        if (yearMenuExpanded) Box {
-            GlassAnchoredPopup { progress ->
+        if (progress != null) Box {
+            GlassAnchoredPopup(progress) {
                 FrostedYearMenu(
                     years = state.availableYears,
                     selectedYear = state.year,
-                    modifier = Modifier.frostedOverlayMotion(progress, androidx.compose.ui.graphics.TransformOrigin(0f, 0f)),
+                    modifier = Modifier.frostedOverlayMotion(progress, androidx.compose.ui.graphics.TransformOrigin(0f, 0f))
+                        .then(if (yearMenuExpanded) Modifier else Modifier.clearAndSetSemantics {}),
                     onYearSelected = { year ->
-                        onExpandedChange(false)
-                        onYearSelected(year)
+                        if (yearMenuExpanded) {
+                            onExpandedChange(false)
+                            onYearSelected(year)
+                        }
                     },
                 )
             }

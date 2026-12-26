@@ -27,7 +27,7 @@ fun IndependentReminderEditor(reminder: IndependentReminder?, onDismiss: () -> U
     var annually by rememberSaveable(reminder?.id) { mutableStateOf(reminder?.annually ?: false) }
     var showDate by remember { mutableStateOf(false) }
     var saveFailed by remember { mutableStateOf(false) }
-    val date = LocalDate.parse(dateText)
+    val date = remember(dateText) { LocalDate.parse(dateText) }
     val value = IndependentReminder(reminder?.id ?: 0, title.trim(), date, annually,
         reminder?.enabled ?: true, reminder?.lastNotifiedDate)
     val validDate = IndependentReminderPlanner.canSave(value, reminder)
@@ -45,10 +45,18 @@ fun IndependentReminderEditor(reminder: IndependentReminder?, onDismiss: () -> U
                     Text(stringResource(R.string.independent_annually), Modifier.weight(1f).padding(top = 12.dp))
                     GlassSwitch(annually, { annually = it }, colors = glassSwitchColors(), modifier = Modifier.testTag("独立提醒每年重复"))
                 }
-                Text(stringResource(if (reminder?.annually == true && annually && validDate)
-                    R.string.independent_annual_edit_rule else R.string.independent_date_rule), style = MaterialTheme.typography.bodySmall,
-                    color = if (validDate) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
-                if (saveFailed) Text(stringResource(R.string.independent_save_failed), color = MaterialTheme.colorScheme.error)
+                Column {
+                    Text(stringResource(if (reminder?.annually == true && annually && validDate)
+                        R.string.independent_annual_edit_rule else R.string.independent_date_rule), style = MaterialTheme.typography.bodySmall,
+                        color = if (validDate) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
+                    LedgerVisibility(saveFailed) {
+                        Text(
+                            stringResource(R.string.independent_save_failed),
+                            Modifier.padding(top = 8.dp),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
             }
         }, confirmButton = {
             GlassButton(onClick = {

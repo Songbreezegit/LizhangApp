@@ -46,30 +46,37 @@ fun SearchScreen(
                     .weight(1f),
                 shape = RoundedCornerShape(GlassTokens.Radius),
             ) {
-                when {
-                    state.error -> ErrorState(viewModel::retry)
-                    state.query.isBlank() -> EmptyState(
-                        stringResource(R.string.search_intro),
-                        image = R.drawable.page_contacts_cat,
-                    )
-                    state.records.isEmpty() -> EmptyState(
-                        stringResource(R.string.search_no_result),
-                        image = R.drawable.page_contacts_cat,
-                    )
-                    else -> LazyColumn(
-                        Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    ) {
-                        item { SectionHeader(stringResource(R.string.search_result)) }
-                        itemsIndexed(
-                            items = state.records,
-                            key = { _, item -> item.record.id },
-                        ) { index, item ->
-                            GiftRecordListItem(item) {
-                                onRecordClick(item.record.id)
+                LazyColumn(
+                    Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                ) {
+                    when {
+                        state.error -> item(key = "搜索失败") { ErrorState(viewModel::retry) }
+                        state.isSearching -> item(key = "查找中") {
+                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                        }
+                        state.records.isEmpty() -> item(key = if (state.query.isBlank()) "搜索引导" else "无结果") {
+                            Box(Modifier.ledgerItemMotion(this)) {
+                                EmptyState(
+                                    stringResource(if (state.query.isBlank()) R.string.search_intro else R.string.search_no_result),
+                                    image = R.drawable.page_contacts_cat,
+                                )
                             }
-                            if (index < state.records.lastIndex) {
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                        }
+                        else -> {
+                            item(key = "搜索结果") {
+                                Row(Modifier.ledgerItemMotion(this).fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    Text(stringResource(R.string.search_result), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                                    Text(androidx.compose.ui.res.pluralStringResource(R.plurals.records_count, state.records.size, state.records.size),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
+                            itemsIndexed(
+                                items = state.records,
+                                key = { _, item -> item.record.id },
+                                contentType = { _, _ -> "礼金记录" },
+                            ) { index, item ->
+                                LedgerRecordRow(item, index, state.records.size, onRecordClick, insideCard = true)
                             }
                         }
                     }

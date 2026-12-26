@@ -38,13 +38,19 @@ class ContactDetailViewModel(
                 contactRepository.observeContact(id),
                 giftRepository.observeByContact(id),
             ) { contact, records ->
+                var received = 0L
+                var given = 0L
+                for (record in records) {
+                    when (record.direction) {
+                        GiftDirection.RECEIVED -> received += record.amountInCents
+                        GiftDirection.GIVEN -> given += record.amountInCents
+                    }
+                }
                 ContactDetailUiState(
                     contact = contact,
                     records = records,
-                    received = records.filter { it.direction == GiftDirection.RECEIVED }
-                        .sumOf { it.amountInCents },
-                    given = records.filter { it.direction == GiftDirection.GIVEN }
-                        .sumOf { it.amountInCents },
+                    received = received,
+                    given = given,
                     isLoading = false,
                     notFound = contact == null,
                 )

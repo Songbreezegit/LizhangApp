@@ -141,6 +141,38 @@ class GiftSaveFlowInstrumentedTest {
         assertEquals("保存测试备注", runBlocking { records.observeAll().first().single().record.notes })
     }
 
+    @Test fun 选择面板切换空结果后可选中且连点新建只触发一次() {
+        val target = runBlocking { contacts.create(Contact(name = "面板候选")) }
+        val creates = AtomicInteger()
+        compose.runOnUiThread {
+            viewModel = GiftEditorViewModel(repository, contacts)
+            viewModel.update { it.copy(notes = "测试草稿") }
+        }
+        compose.setChineseContent {
+            LiZhangTheme {
+                AddGiftScreen(viewModel, onBack = {}, onCreateContact = { creates.incrementAndGet() })
+            }
+        }
+        compose.waitUntil(5000) { viewModel.uiState.value.contacts.size == 2 }
+        compose.onNodeWithText("选择已有联系人").performClick()
+        val search = compose.onNodeWithText("搜索姓名或手机号")
+        search.performTextReplacement("没有这个名字")
+        compose.waitUntil(5000) { compose.onNodeWithText("没有找到相关联系人").isDisplayed() }
+        search.performTextReplacement("候选")
+        compose.waitUntil(5000) { compose.onNodeWithText("面板候选").isDisplayed() }
+        compose.onNodeWithText("面板候选").performClick()
+        compose.onNodeWithText("选择联系人").assertDoesNotExist()
+        assertEquals(target, viewModel.uiState.value.contactId)
+
+        compose.onNodeWithText("面板候选").performClick()
+        compose.onNodeWithTag("选择面板新增联系人").performTouchInput { repeat(2) { click() } }
+        compose.waitForIdle()
+        compose.onNodeWithText("选择联系人").assertDoesNotExist()
+        assertEquals(1, creates.get())
+        assertEquals(target, viewModel.uiState.value.contactId)
+        assertEquals("测试草稿", viewModel.uiState.value.notes)
+    }
+
     @Test fun 创建自定义事件并重新编辑仍显示真实名称() {
         val editor = androidx.compose.runtime.mutableStateOf<GiftEditorViewModel?>(null)
         compose.runOnUiThread {

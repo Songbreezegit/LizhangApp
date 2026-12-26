@@ -14,6 +14,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.withContext
@@ -60,12 +63,26 @@ class StatisticsViewModel(
 
     val uiState: StateFlow<StatisticsUiState> = retrySignal.flow(
         source = {
-            combine(repository.observeAll(), selectedYear) { records, year -> records to year }
-                .mapLatest { (records, year) ->
+            // 年份入口复用已有的年度汇总。仅订阅当前年份的明细，切换时取消前一个区间。
+            val years = repository.observeYearlySummaries()
+                .map { rows -> rows.map { it.year }.filter { it in 1..currentYear } }
+                .distinctUntilChanged()
+            val annual = selectedYear.flatMapLatest { year ->
+                val calendar = Calendar.getInstance().apply {
+                    clear()
+                    set(year, Calendar.JANUARY, 1)
+                }
+                val start = calendar.timeInMillis
+                calendar.add(Calendar.YEAR, 1)
+                repository.observeBetween(start, calendar.timeInMillis).mapLatest { records ->
                     withContext(computeDispatcher) {
                         aggregateStatistics(records, year, currentYear)
                     }
                 }
+            }
+            combine(years, annual) { available, result ->
+                result.copy(years = (available + currentYear + result.year).distinct().sortedDescending())
+            }
         },
         onError = { StatisticsUiState(isLoading = false, error = true) },
     )

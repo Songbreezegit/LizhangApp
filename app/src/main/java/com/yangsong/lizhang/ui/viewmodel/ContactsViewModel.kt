@@ -10,6 +10,8 @@ import com.yangsong.lizhang.domain.model.BulkDeleteResult
 import com.yangsong.lizhang.domain.repository.ContactRepository
 import java.text.Collator
 import java.util.Locale
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -20,6 +22,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
@@ -61,38 +64,29 @@ private data class ContactManagementState(
 @OptIn(ExperimentalCoroutinesApi::class, kotlinx.coroutines.FlowPreview::class)
 class ContactsViewModel(
     private val repository: ContactRepository,
+    computationDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
     private val query = MutableStateFlow("")
     private val sort = MutableStateFlow(ContactSort.RECENT)
     private val retrySignal = RetrySignal()
     private val management = MutableStateFlow(ContactManagementState())
-    private val chineseCollator = Collator.getInstance(Locale.CHINA)
-    private val recentComparator = Comparator<ContactLedgerSummary> { first, second ->
-        val timeResult = second.lastInteractionTime.compareTo(first.lastInteractionTime)
-        if (timeResult != 0) timeResult
-        else chineseCollator.compare(first.contact.name, second.contact.name)
-    }
-
     val uiState: StateFlow<ContactsUiState> = retrySignal.flow(
         source = {
-            combine(query, sort) { currentQuery, currentSort -> currentQuery to currentSort }
-                .debounce(CONTACT_QUERY_DEBOUNCE_MILLIS)
+            // 只有输入关键词需要防抖。首屏与清空立即加载，切换排序复用最近一次查询。
+            query.map { it.trim() }
+                .debounce { if (it.isEmpty()) 0L else CONTACT_QUERY_DEBOUNCE_MILLIS }
                 .distinctUntilChanged()
-                .flatMapLatest { (currentQuery, currentSort) ->
-                    repository.observeContactSummaries(currentQuery).map { list ->
+                .flatMapLatest { currentQuery ->
+                    repository.observeContactSummaries(currentQuery).combine(sort) { list, currentSort ->
                         ContactsUiState(
                             query = currentQuery,
                             sort = currentSort,
-                            contacts = when (currentSort) {
-                                ContactSort.NAME -> list.sortedWith { first, second ->
-                                    chineseCollator.compare(first.contact.name, second.contact.name)
-                                }
-                                ContactSort.RECENT -> list.sortedWith(recentComparator)
-                            },
+                            contacts = list.sortedContacts(currentSort),
                             isLoading = false,
                         )
                     }
                 }
+                .flowOn(computationDispatcher)
         },
         onError = {
             ContactsUiState(
@@ -116,6 +110,18 @@ class ContactsViewModel(
             deleteFailed = selection.failed,
         ) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ContactsUiState())
+
+    private fun List<ContactLedgerSummary>.sortedContacts(order: ContactSort): List<ContactLedgerSummary> {
+        if (size < 2) return this
+        // 中文比较器仅供本次后台排序使用，往来时间相同时仍按姓名稳定排序。
+        val collator = Collator.getInstance(Locale.CHINA)
+        return sortedWith { first, second ->
+            val recent = if (order == ContactSort.RECENT) {
+                second.lastInteractionTime.compareTo(first.lastInteractionTime)
+            } else 0
+            if (recent != 0) recent else collator.compare(first.contact.name, second.contact.name)
+        }
+    }
 
     fun updateQuery(value: String) {
         if (query.value != value) query.value = value

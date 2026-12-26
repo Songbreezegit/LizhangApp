@@ -1,11 +1,14 @@
 package com.yangsong.lizhang.ui.component
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import com.yangsong.lizhang.R
@@ -27,7 +30,16 @@ fun CustomEventDialog(initialName: String = "", onConfirm: (String) -> Unit, onD
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth().testTag("自定义事件名称"),
                     label = { Text(stringResource(R.string.event_custom_name)) }, placeholder = { Text(stringResource(R.string.event_custom_hint)) }, singleLine = true,
-                    isError = error != null, supportingText = { Text(error ?: androidx.compose.ui.res.pluralStringResource(R.plurals.event_custom_limit, MAX_CUSTOM_EVENT_NAME_LENGTH, MAX_CUSTOM_EVENT_NAME_LENGTH)) })
+                    isError = error != null,
+                    supportingText = {
+                        val hint = error ?: androidx.compose.ui.res.pluralStringResource(
+                            R.plurals.event_custom_limit, MAX_CUSTOM_EVENT_NAME_LENGTH, MAX_CUSTOM_EVENT_NAME_LENGTH,
+                        )
+                        Crossfade(hint, animationSpec = tween(120), label = "事件名称提示") { text ->
+                            Text(text, modifier = if (text == hint) Modifier else Modifier.clearAndSetSemantics {})
+                        }
+                    },
+                )
             }
         },
         confirmButton = { GlassButton(onClick = {

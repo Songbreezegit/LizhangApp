@@ -22,6 +22,11 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -92,16 +97,13 @@ fun DirectionRecordsScreen(
                     Spacer(Modifier.height(14.dp))
                 }
                 if (state.records.isEmpty()) {
-                    item { EmptyState(stringResource(R.string.records_empty, title), image = R.drawable.page_add_cat) }
+                    item(key = "记录为空") {
+                        Box(Modifier.ledgerItemMotion(this)) { EmptyState(stringResource(R.string.records_empty, title), image = R.drawable.page_add_cat) }
+                    }
                 } else {
                     // 逐条组成可见记录，连续卡片轮廓和原有分隔线保持不变。
                     itemsIndexed(state.records, key = { _, record -> record.record.id }, contentType = { _, _ -> "礼金记录" }) { index, record ->
-                        Column(Modifier.fillMaxWidth().continuousGlassCardRow(index, state.records.size).padding(horizontal = 16.dp)) {
-                            GiftRecordListItem(record) { onRecordClick(record.record.id) }
-                            if (index < state.records.lastIndex) {
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                            }
-                        }
+                        LedgerRecordRow(record, index, state.records.size, onRecordClick)
                     }
                 }
             }
@@ -142,14 +144,18 @@ fun CalendarScreen(viewModel: CalendarViewModel, onBack: () -> Unit, onRecordCli
                 }
                 state.error -> item(key = "日历记录错误", contentType = "错误") { ErrorState(viewModel::retry) }
                 state.selectedRecords.isEmpty() -> item(key = "日历记录为空", contentType = "空状态") {
-                    EmptyState(stringResource(R.string.calendar_empty), image = R.drawable.page_add_cat)
+                    Box(Modifier.ledgerItemMotion(this)) { EmptyState(stringResource(R.string.calendar_empty), image = R.drawable.page_add_cat) }
                 }
                 else -> items(
                     items = state.selectedRecords,
                     key = { item -> item.record.id },
                     contentType = { "礼金记录" },
                 ) { item ->
-                    GiftRecordListItem(item) { onRecordClick(item.record.id) }
+                    GlassCard(Modifier.ledgerItemMotion(this)) {
+                        Box(Modifier.padding(horizontal = 16.dp)) {
+                            GiftRecordListItem(item) { onRecordClick(item.record.id) }
+                        }
+                    }
                 }
             }
         }
@@ -167,7 +173,8 @@ private fun CalendarCard(state: CalendarUiState, onPrevious: () -> Unit, onNext:
             }
             Row(Modifier.fillMaxWidth()) {
                 listOf(R.string.week_monday, R.string.week_tuesday, R.string.week_wednesday, R.string.week_thursday, R.string.week_friday, R.string.week_saturday, R.string.week_sunday).forEach {
-                    Text(stringResource(it), Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+                    Text(stringResource(it), Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
                 }
             }
             val weeks = remember(state.firstDayOffset, state.daysInMonth) {
@@ -196,9 +203,17 @@ private fun DayCell(day: Int, selected: Boolean, hasRecord: Boolean, onClick: ()
             .semantics { this.selected = selected },
         contentAlignment = Alignment.Center,
     ) {
-        Text(day.toString(), color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-        if (hasRecord) {
-            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp).size(5.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+        Text(day.toString(), color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
+        // 无标记的日期不创建动画和图层。退场结束后释放对应节点。
+        val marker = remember(day) { MutableTransitionState(false) }
+        marker.targetState = hasRecord
+        if (hasRecord || marker.currentState || !marker.isIdle) {
+            AnimatedVisibility(
+                visibleState = marker,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp),
+                enter = fadeIn(tween(130)), exit = fadeOut(tween(90)),
+            ) { Box(Modifier.size(5.dp).background(MaterialTheme.colorScheme.primary, CircleShape)) }
         }
     }
 }
@@ -398,8 +413,8 @@ fun NotificationsContent(
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (state.reminders.isEmpty()) {
-                    item {
-                        GlassCard(Modifier.testTag("提醒空状态")) {
+                    item(key = "提醒为空") {
+                        GlassCard(Modifier.ledgerItemMotion(this).testTag("提醒空状态")) {
                             Row(Modifier.fillMaxWidth().padding(18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                                 Icon(LiZhangIcons.Bell, null, Modifier.size(32.dp), tint = featureIconColor())
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -411,8 +426,8 @@ fun NotificationsContent(
                         }
                     }
                 } else {
-                    items(state.reminders, key = { it.id }) { reminder ->
-                        IndependentReminderCard(reminder, state, onEdit, onDelete, onReminderEnabled)
+                    items(state.reminders, key = { it.id }, contentType = { "独立提醒" }) { reminder ->
+                        IndependentReminderCard(reminder, state, onEdit, onDelete, onReminderEnabled, Modifier.ledgerItemMotion(this))
                     }
                 }
             }
@@ -423,11 +438,11 @@ fun NotificationsContent(
 @Composable
 private fun IndependentReminderCard(reminder: IndependentReminder, state: NotificationsUiState,
     onEdit: (IndependentReminder) -> Unit, onDelete: (IndependentReminder) -> Unit,
-    onEnabled: (Long, Boolean) -> Unit) {
+    onEnabled: (Long, Boolean) -> Unit, modifier: Modifier) {
     val settings = ReminderSettings(state.remindersEnabled, state.reminderAdvanceDays, state.reminderHour, state.reminderMinute)
     val plan = IndependentReminderPlanner.next(reminder, settings)
     val toggleDescription = stringResource(if (reminder.enabled) R.string.independent_disable else R.string.independent_enable)
-    GlassCard(Modifier.testTag("独立提醒-${reminder.id}")) {
+    GlassCard(modifier.testTag("独立提醒-${reminder.id}")) {
         Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(reminder.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)

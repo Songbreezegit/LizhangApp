@@ -329,8 +329,8 @@ android {
         applicationId = "com.yangsong.lizhang"
         minSdk = 26
         targetSdk = 36
-        versionCode = 25
-        versionName = "1.0.0"
+        versionCode = 26
+        versionName = "1.0.1"
         buildConfigField("String", "APP_FILING_NUMBER",
             "\"${publishedAppFilingNumber.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
         resourceConfigurations += listOf("zh", "b+zh+Hant", "en", "ja", "ko", "es", "fr")

@@ -125,6 +125,9 @@ class ContactImportViewModelTest {
         assertEquals(3, vm.uiState.value.contacts.size)
         vm.permissionChanged(ContactPermissionState.DENIED)
         assertTrue(vm.uiState.value.contacts.isEmpty())
+        assertTrue(vm.uiState.value.visibleContacts.isEmpty())
+        assertTrue(vm.uiState.value.selectableKeys.isEmpty())
+        vm.selectAll(true)
         assertTrue(vm.uiState.value.selectedKeys.isEmpty())
     }
     @Test fun `写入失败保留选择允许重试`() = runTest(dispatcher) {
@@ -158,11 +161,19 @@ class ContactImportViewModelTest {
         vm.permissionChanged(ContactPermissionState.GRANTED)
         advanceUntilIdle()
         assertEquals(3000, vm.uiState.value.selectedKeys.size)
+        assertSame(vm.uiState.value.contacts, vm.uiState.value.visibleContacts)
         vm.updateQuery("测试2999")
         advanceUntilIdle()
         assertEquals(1, vm.uiState.value.visibleContacts.size)
         vm.selectAll(false)
         assertTrue(vm.uiState.value.selectedKeys.isEmpty())
+        vm.selectAll(true)
+        assertEquals(3000, vm.uiState.value.selectedKeys.size)
+        vm.updateQuery("测试9999")
+        vm.updateQuery("  ")
+        assertSame(vm.uiState.value.contacts, vm.uiState.value.visibleContacts)
+        advanceUntilIdle()
+        assertEquals(3000, vm.uiState.value.visibleContacts.size)
     }
 }
 

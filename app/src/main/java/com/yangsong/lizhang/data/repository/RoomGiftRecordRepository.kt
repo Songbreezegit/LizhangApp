@@ -43,9 +43,11 @@ class RoomGiftRecordRepository(private val giftRecordDao: GiftRecordDao) : GiftR
 
     override fun observeByContact(contactId: Long): Flow<List<GiftRecord>> =
         giftRecordDao.observeByContact(contactId).map { entities -> entities.map { it.toDomain() } }
+            .flowOn(Dispatchers.Default)
 
     override fun observeSearch(query: String): Flow<List<GiftRecordWithContact>> =
         giftRecordDao.observeSearch(query.trim()).map { rows -> rows.map { it.toDomain() } }
+            .flowOn(Dispatchers.Default)
 
     override suspend fun create(record: GiftRecord): Long = giftRecordDao.insert(record.toEntity())
     override suspend fun update(record: GiftRecord) = giftRecordDao.update(record.toEntity())

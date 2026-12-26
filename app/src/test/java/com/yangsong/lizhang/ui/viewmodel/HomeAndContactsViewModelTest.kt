@@ -18,11 +18,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -80,7 +84,7 @@ class HomeAndContactsViewModelTest {
     @Test
     fun `联系人支持查询并按姓名排序`() = runTest(dispatcher) {
         val summaries = listOf(summary(2, "张三"), summary(1, "阿姨"), summary(3, "李四"))
-        val viewModel = ContactsViewModel(TestContactRepository(summaries))
+        val viewModel = ContactsViewModel(TestContactRepository(summaries), dispatcher)
         val collection = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
 
         viewModel.updateSort(ContactSort.NAME)
@@ -100,7 +104,7 @@ class HomeAndContactsViewModelTest {
             summary(2, "陈叔叔", lastInteractionTime = 300),
             summary(3, "王同学", lastInteractionTime = 200),
         )
-        val viewModel = ContactsViewModel(TestContactRepository(summaries))
+        val viewModel = ContactsViewModel(TestContactRepository(summaries), dispatcher)
         val collection = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect { }
         }
@@ -154,6 +158,103 @@ class HomeAndContactsViewModelTest {
         assertTrue(viewModel.uiState.value.notFound)
         assertFalse(viewModel.uiState.value.error)
         collection.cancel()
+    }
+
+    @Test
+    fun `搜索空白不读库且输入时立刻取消旧订阅并清空旧结果`() = runTest(dispatcher) {
+        val terms = mutableListOf<String>()
+        var cancelled = false
+        val item = record(1, 100, GiftDirection.GIVEN, dateInYear(2026))
+        val repo = object : GiftRecordRepository by TestGiftRepository(emptyList()) {
+            override fun observeSearch(query: String): Flow<List<GiftRecordWithContact>> {
+                terms += query
+                return MutableStateFlow(listOf(item)).onCompletion { cancelled = true }
+            }
+        }
+        val search = SearchViewModel(repo)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { search.uiState.collect {} }
+        advanceUntilIdle()
+        search.updateQuery("   ")
+        advanceUntilIdle()
+        assertTrue(terms.isEmpty())
+        search.updateQuery("测")
+        advanceTimeBy(100)
+        search.updateQuery(" 测试 ")
+        advanceTimeBy(249)
+        assertTrue(terms.isEmpty())
+        assertTrue(search.uiState.value.isSearching)
+        advanceUntilIdle()
+        assertEquals(listOf("测试"), terms)
+        assertEquals(listOf(item), search.uiState.value.records)
+        search.updateQuery("测试")
+        advanceUntilIdle()
+        assertFalse(cancelled)
+        search.updateQuery("其他")
+        runCurrent()
+        assertTrue(cancelled)
+        assertTrue(search.uiState.value.records.isEmpty())
+        search.updateQuery("")
+        advanceUntilIdle()
+        assertEquals(SearchUiState(), search.uiState.value)
+        assertEquals(listOf("测试"), terms)
+    }
+
+    @Test
+    fun `搜索失败后允许重试或直接换词`() = runTest(dispatcher) {
+        var attempts = 0
+        val repo = object : GiftRecordRepository by TestGiftRepository(emptyList()) {
+            override fun observeSearch(query: String) = flow<List<GiftRecordWithContact>> {
+                attempts++
+                if (query == "失败") error("模拟读取失败")
+                emit(emptyList())
+            }
+        }
+        val search = SearchViewModel(repo)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { search.uiState.collect {} }
+        search.updateQuery("失败")
+        advanceUntilIdle()
+        assertTrue(search.uiState.value.error)
+        search.retry()
+        advanceUntilIdle()
+        assertEquals(2, attempts)
+        search.updateQuery("恢复")
+        advanceUntilIdle()
+        assertEquals(SearchUiState(query = "恢复"), search.uiState.value)
+    }
+
+    @Test
+    fun `统计按本地自然年读取且切换时不订阅全部明细`() = runTest(dispatcher) {
+        val boundary = Calendar.getInstance().apply {
+            clear()
+            set(2026, Calendar.JANUARY, 1)
+        }.timeInMillis
+        val records = listOf(
+            record(1, 300, GiftDirection.RECEIVED, boundary - 1),
+            record(2, 200, GiftDirection.GIVEN, boundary),
+            record(3, 100, GiftDirection.GIVEN, dateInYear(2027)),
+        )
+        val intervals = mutableListOf<Pair<Long, Long>>()
+        val delegate = TestGiftRepository(records)
+        val repo = object : GiftRecordRepository by delegate {
+            override fun observeAll(): Flow<List<GiftRecordWithContact>> = error("不应订阅全部明细")
+            override fun observeBetween(startInclusive: Long, endExclusive: Long): Flow<List<GiftRecordWithContact>> {
+                intervals += startInclusive to endExclusive
+                return delegate.observeBetween(startInclusive, endExclusive)
+            }
+        }
+        val stats = StatisticsViewModel(repo, { boundary }, dispatcher)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { stats.uiState.collect {} }
+        advanceUntilIdle()
+        assertEquals(listOf(2026, 2025), stats.uiState.value.years)
+        assertEquals(200L, stats.uiState.value.given)
+        assertEquals(0L, stats.uiState.value.received)
+        stats.selectYear(2025)
+        advanceUntilIdle()
+        assertEquals(300L, stats.uiState.value.received)
+        assertEquals(0L, stats.uiState.value.given)
+        assertEquals(2, intervals.size)
+        assertEquals(boundary, intervals.first().first)
+        assertEquals(boundary, intervals.last().second)
     }
 
     private fun dateInYear(year: Int) = Calendar.getInstance().apply {

@@ -54,6 +54,25 @@ class GlassUiInstrumentedTest {
         toggle(); closed()
     }
 
+    @Test fun 菜单退场立即撤掉旧操作且可以中途重新展开() {
+        start()
+        toggle()
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        try {
+            toggle()
+            compose.mainClock.advanceTimeBy(48)
+            closed()
+            toggle()
+            compose.mainClock.advanceTimeBy(320)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.onNodeWithText("手动添加").assertIsDisplayed().performClick()
+        closed()
+        compose.runOnIdle { assertEquals(1, manual); assertEquals(0, imported + contactClicks) }
+    }
+
     @Test fun 外部点击关闭且不触发页面操作() {
         start(); toggle()
         compose.onNodeWithTag("关闭联系人菜单遮罩").performTouchInput { click(Offset(10f, 100f)) }
@@ -119,7 +138,7 @@ class GlassUiInstrumentedTest {
             ContactsContent(ContactsUiState(contacts = contacts, isLoading = false), {}, {}, { clicked = it }, {})
         } }
         compose.onNodeWithText("虚构测试1000").assertDoesNotExist()
-        compose.onNodeWithTag("联系人列表").performScrollToNode(hasText("虚构测试1000"))
+        compose.onNodeWithTag("联系人列表").performScrollToKey(1000L)
         compose.onNodeWithText("虚构测试1000").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(1000L, clicked) }
     }
@@ -141,10 +160,10 @@ class GlassUiInstrumentedTest {
         compose.setChineseContent { LiZhangTheme { BottomNavBar(destination.value, { destination.value = it; clicks++ }, hazeState = dev.chrisbanes.haze.rememberHazeState(blurEnabled = false)) } }
         listOf("联系人" to AppDestination.Contacts, "记一笔" to AppDestination.AddGift,
             "我的" to AppDestination.Settings, "首页" to AppDestination.Home).forEach { (label, route) ->
-            compose.onNodeWithText(label).performClick().assertIsSelected()
+            compose.onNodeWithContentDescription(label).performClick().assertIsSelected()
             compose.runOnIdle { assertEquals(route, destination.value) }
         }
-        compose.onNodeWithText("首页").performClick()
+        compose.onNodeWithContentDescription("首页").performClick()
         compose.runOnIdle { assertEquals(4, clicks) }
     }
 }

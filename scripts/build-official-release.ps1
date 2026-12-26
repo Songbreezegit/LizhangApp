@@ -102,7 +102,7 @@ try {
     Write-Status $stage
     if ($env:OS -ne 'Windows_NT') { throw '正式签名入口仅供本人 Windows 本机使用。' }
     if ((& git status --porcelain --untracked-files=normal)) { throw '请先提交本轮源码及脚本；不覆盖未提交工作。' }
-    if ($LASTEXITCODE -ne 0 -or (& git branch --show-current) -ne 'release/v1.0.0-signed-apk') {
+    if ($LASTEXITCODE -ne 0 -or (& git branch --show-current) -ne 'release/v1.0.1-performance') {
         throw '必须在独立正式签名分支执行。'
     }
     if (!$SigningPropertiesPath) { $SigningPropertiesPath = Join-Path $repoRoot 'release-signing.local.properties' }
@@ -134,16 +134,16 @@ try {
         (Join-Path $AndroidSdkRoot 'cmdline-tools/latest/bin/apkanalyzer.bat'), (Join-Path $AndroidSdkRoot 'build-tools/36.0.0/apksigner.bat'))) {
         if (!(Test-Path -LiteralPath $tool -PathType Leaf)) { throw '缺少本机 JDK 或 Android SDK 工具。' }
     }
-    if (!$DeliveryDirectory) { $DeliveryDirectory = Join-Path $repoRoot 'build/deliveries/v1.0.0-official-release' }
+    if (!$DeliveryDirectory) { $DeliveryDirectory = Join-Path $repoRoot 'build/deliveries/v1.0.1-official-release' }
     $DeliveryDirectory = [IO.Path]::GetFullPath($DeliveryDirectory)
     # 目录尚未存在时，从已有祖先确认 Git 忽略规则。
     $existingParent = $DeliveryDirectory
     while (!(Test-Path -LiteralPath $existingParent -PathType Container)) { $existingParent = Split-Path $existingParent -Parent }
     $deliveryRepository = & git -C $existingParent rev-parse --show-toplevel
     if ($LASTEXITCODE -ne 0) { throw '交付目录必须位于仓库的 Git 忽略目录内。' }
-    & git -C $deliveryRepository check-ignore --quiet -- (Join-Path $DeliveryDirectory 'LiZhang-v1.0.0-25-release.apk')
+    & git -C $deliveryRepository check-ignore --quiet -- (Join-Path $DeliveryDirectory 'LiZhang-v1.0.1-26-release.apk')
     if ($LASTEXITCODE -ne 0) { throw '正式 APK 交付目录未被 Git 忽略。' }
-    $deliveryApk = Join-Path $DeliveryDirectory 'LiZhang-v1.0.0-25-release.apk'
+    $deliveryApk = Join-Path $DeliveryDirectory 'LiZhang-v1.0.1-26-release.apk'
     if ((Test-Path -LiteralPath $deliveryApk) -or (Test-Path -LiteralPath (Join-Path $DeliveryDirectory 'release-report.md'))) {
         throw '交付目录已有 APK 或报告；停止以避免覆盖。'
     }
@@ -184,22 +184,9 @@ try {
     }
     $certificateSha = $current['Certificate SHA-256'].ToLowerInvariant()
     Write-Host "原备案证书核对通过：RSA 2048；SHA-256 $certificateSha"
-    # 本次本人已授权：仅在实际证书与原备案报告一致后确认以下三个字段。
-    $updates = [ordered]@{ filing_status = 'confirmed'; signing_identity_status = 'confirmed'; signing_certificate_sha256 = $certificateSha }
-    $approvalText = [IO.File]::ReadAllText($approvalPath, [Text.Encoding]::UTF8)
-    foreach ($name in $updates.Keys) {
-        if ($approval[$name] -ne 'pending' -and $approval[$name] -ine $updates[$name]) { throw "既有发行审批字段与本次核对结果冲突：$name" }
-        $approvalText = [Regex]::Replace($approvalText, "(?m)^$name=[^\r\n]*", "$name=$($updates[$name])")
-    }
-    [IO.File]::WriteAllText($approvalPath, $approvalText, [Text.UTF8Encoding]::new($false))
-    # 在密码进入 Gradle 环境前仅提交发行配置，使产物对应一个干净、明确的源码提交。
-    & git diff --quiet -- release/legal-approval.properties
-    if ($LASTEXITCODE -eq 1) {
-        & git add -- release/legal-approval.properties
-        if ($LASTEXITCODE -ne 0) { throw '发行配置暂存失败。' }
-        & git commit -m 'chore(release): confirm filed certificate for v1.0.0 signing'
-        if ($LASTEXITCODE -ne 0) { throw '发行配置提交失败。' }
-    } elseif ($LASTEXITCODE -ne 0) { throw '无法检查发行配置差异。' }
+    # 补丁版本沿用既有批准记录，只核验，不改写备案或签名身份。
+    if ($approval.filing_status -ne 'confirmed' -or $approval.signing_identity_status -ne 'confirmed' -or
+        $approval.signing_certificate_sha256 -ine $certificateSha) { throw '正式签名身份与原批准记录不符。' }
     if ((& git status --porcelain --untracked-files=normal)) { throw '构建前工作区不是干净状态。' }
     $sourceSha = (& git rev-parse HEAD).Trim()
     $stage = 'building-official-apk'
@@ -229,10 +216,10 @@ try {
     if ((Get-FileHash -LiteralPath $deliveryApk -Algorithm SHA256).Hash.ToLowerInvariant() -ne $verification.sha256) { throw '交付副本哈希不一致。' }
     $completedAt = [DateTimeOffset]::Now.ToString('o')
     $report = @"
-# 礼账 v1.0.0 正式签名 APK 本地交付报告
+# 礼账 v1.0.1 正式签名 APK 本地交付报告
 
 - 源码 Git SHA：$sourceSha
-- 分支：release/v1.0.0-signed-apk
+- 分支：release/v1.0.1-performance
 - 构建完成时间：$completedAt
 - applicationId：$($verification.application_id)
 - versionName / versionCode：$($verification.version_name) / $($verification.version_code)
@@ -253,7 +240,7 @@ try {
 - 原始签名 APK：$apkPath
 - 构建日志（仅本机忽略目录）：$(Join-Path $runDirectory 'gradle-build.log')
 
-本入口仅完成本机正式签名构建与 APK 静态验收，其他自动化检查见源码交付记录；未操作设备或重复 M1.4 实机验收，未修改网站、上传商店、公开分发或合并 main。后续商店资格、材料及是否提交由本人另行决定。
+本报告仅记录本机正式签名构建与 APK 静态验收。设备验证和下载页发布另行记录。
 "@
     $report | Set-Content -LiteralPath (Join-Path $DeliveryDirectory 'release-report.md') -Encoding utf8
     $result = [ordered]@{ source_git_sha = $sourceSha; completed_at = $completedAt; delivery_apk = $deliveryApk;

@@ -17,11 +17,14 @@ import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetState
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -151,9 +154,14 @@ private fun updateFrostedWindow(window: Window?, view: View, manager: WindowMana
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GlassModalBottomSheet(onDismissRequest: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+fun GlassModalBottomSheet(
+    onDismissRequest: () -> Unit,
+    sheetState: SheetState = rememberModalBottomSheetState(),
+    content: @Composable ColumnScope.() -> Unit,
+) {
     val progress = rememberFrostedOverlayProgress()
     ModalBottomSheet(
+        sheetState = sheetState,
         onDismissRequest = onDismissRequest,
         modifier = Modifier.frostedOverlayMotion(progress, TransformOrigin(.5f, 1f)),
         shape = RoundedCornerShape(topStart = GlassTokens.FloatingRadius, topEnd = GlassTokens.FloatingRadius),
@@ -189,18 +197,38 @@ fun GlassDatePickerDialog(
     }
 }
 
+/** 保留窗口直到退场结束。快速切换时从当前进度反向播放，页面只订阅是否需要保留窗口。 */
+@Composable
+internal fun rememberMenuProgress(expanded: Boolean): State<Float>? {
+    val immediate = LocalInspectionMode.current || !ValueAnimator.areAnimatorsEnabled()
+    val progress = remember(immediate) { Animatable(if (immediate && expanded) 1f else 0f) }
+    LaunchedEffect(expanded, progress) {
+        val target = if (expanded) 1f else 0f
+        if (immediate) progress.snapTo(target)
+        else if (progress.value != target) {
+            progress.animateTo(target, tween(if (expanded) FrostedOverlayTokens.DurationMillis else 130,
+                easing = FastOutSlowInEasing))
+        }
+    }
+    val visible by remember(progress) { derivedStateOf { progress.value > 0f } }
+    return if (expanded || visible) progress.asState() else null
+}
+
 /** 菜单仍让外部事件交给原页面处理，保持入口再次点击、滚动和返回关闭语义。 */
 @Composable
-internal fun GlassAnchoredPopup(alignment: Alignment = Alignment.TopStart, content: @Composable (State<Float>) -> Unit) {
-    val progress = rememberFrostedOverlayProgress()
+internal fun GlassAnchoredPopup(
+    progress: State<Float>,
+    alignment: Alignment = Alignment.TopStart,
+    content: @Composable () -> Unit,
+) {
     val properties = remember { PopupProperties(focusable = false, dismissOnClickOutside = false) }
     if (LocalInspectionMode.current) {
         // Layoutlib 只验证面板与页面布局；真实多窗口与系统模糊由仪器/实机验收覆盖。
-        content(progress)
+        content()
     } else {
         Popup(alignment = alignment, properties = properties) {
             FrostedOverlayWindow(progress, popup = true)
-            content(progress)
+            content()
         }
     }
 }

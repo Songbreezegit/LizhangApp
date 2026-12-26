@@ -14,7 +14,7 @@ import java.util.Locale
 /** 跟随当前页面 Configuration，语言重建及预览均使用同一套格式化规则。 */
 @Composable
 fun displayLocale(): Locale = LocalConfiguration.current.locales.let { locales ->
-    resolveDisplayLocale((0 until locales.size()).asSequence().map { locales[it] })
+    remember(locales) { resolveDisplayLocale((0 until locales.size()).asSequence().map { locales[it] }) }
 }
 
 internal fun resolveDisplayLocale(locales: Sequence<Locale>): Locale =
@@ -31,7 +31,10 @@ fun displayDate(date: LocalDate): String = DateFormatter.format(date, displayLoc
 fun displayDateTime(epochMillis: Long): String = DateFormatter.dateTime(epochMillis, displayLocale())
 
 @Composable
-fun displayAmount(amountInCents: Long): String = CurrencyFormatter.formatCents(amountInCents, displayLocale())
+fun displayAmount(amountInCents: Long): String {
+    val locale = displayLocale()
+    return remember(amountInCents, locale) { CurrencyFormatter.formatCents(amountInCents, locale) }
+}
 
 @Composable
 fun displayMonth(month: Int): String = java.time.Month.of(month).getDisplayName(TextStyle.SHORT, displayLocale())

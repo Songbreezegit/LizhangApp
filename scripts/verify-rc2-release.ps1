@@ -24,8 +24,8 @@ function Invoke-Analyzer([string[]]$AnalyzerArguments) {
 $applicationId = Invoke-Analyzer @('manifest', 'application-id')
 $versionName = Invoke-Analyzer @('manifest', 'version-name')
 $versionCode = Invoke-Analyzer @('manifest', 'version-code')
-$expectedVersion = '1.0.0'
-$expectedVersionCode = '25'
+$expectedVersion = '1.0.1'
+$expectedVersionCode = '26'
 if ($applicationId -ne 'com.yangsong.lizhang' -or $versionName -ne $expectedVersion -or $versionCode -ne $expectedVersionCode) {
     throw "版本不符合本轮检查目标：$applicationId / $versionName / $versionCode。"
 }
@@ -141,15 +141,19 @@ if ($OfficialRelease) {
     }
     $metadataSource = [IO.File]::ReadAllText((Join-Path $repoRoot 'app/src/main/assets/legal/metadata.properties'), [Text.Encoding]::UTF8)
     $effectiveDate = Get-ApprovedValue 'effective_date'
-    $policyVersion = Get-ApprovedValue 'policy_version'
     $operatorName = Get-ApprovedValue 'operator_name'
     foreach ($name in @('effective_date', 'policy_version', 'operator_name', 'approval_status')) {
         if ($metadataSource -notmatch "(?m)^$name=$([Regex]::Escape((Get-ApprovedValue $name)))\r?$") {
             throw "正式 APK 的法律元数据与批准记录不一致：$name"
         }
     }
-    foreach ($name in @('privacy.md', 'terms.md')) {
-        if (!$legalAssets[$name].Contains("版本：$expectedVersion") -or
+    # 两份正文各用已获批元数据中的版本，应用补丁升级不改变法律版本。
+    $versionKeys = @{ 'privacy.md' = 'formal_policy_version'; 'terms.md' = 'formal_terms_version' }
+    foreach ($name in $versionKeys.Keys) {
+        $versionKey = $versionKeys[$name]
+        if ($metadataSource -notmatch "(?m)^$versionKey=([0-9]+\.[0-9]+\.[0-9]+)\r?$") { throw "缺少法律版本：$versionKey" }
+        $documentVersion = $Matches[1]
+        if (!$legalAssets[$name].Contains("版本：$documentVersion") -or
             !$legalAssets[$name].Contains("生效日期：$effectiveDate") -or
             !$legalAssets[$name].Contains("运营主体：$operatorName（个人开发者）")) {
             throw "正式 APK 的法律版本、日期或运营主体不完整：$name"

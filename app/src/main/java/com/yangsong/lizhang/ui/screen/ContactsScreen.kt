@@ -22,6 +22,11 @@ import com.yangsong.lizhang.ui.component.GlassChip
 import com.yangsong.lizhang.ui.component.GlassDialog
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.platform.LocalFocusManager
@@ -37,19 +42,16 @@ import com.yangsong.lizhang.ui.component.GlassSurface
 import com.yangsong.lizhang.ui.component.GlassTokens
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.Arrangement.spacedBy
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
-import com.yangsong.lizhang.domain.contact.ContactImportRules
 import com.yangsong.lizhang.ui.component.CenteredSnackbarHost
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -63,7 +65,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -76,6 +77,8 @@ import com.yangsong.lizhang.ui.component.ContactListItem
 import com.yangsong.lizhang.ui.component.EmptyState
 import com.yangsong.lizhang.ui.component.ErrorState
 import com.yangsong.lizhang.ui.component.LoadingState
+import com.yangsong.lizhang.ui.component.LedgerVisibility
+import com.yangsong.lizhang.ui.component.ledgerItemMotion
 import com.yangsong.lizhang.ui.viewmodel.ContactSort
 import com.yangsong.lizhang.ui.viewmodel.ContactsUiState
 import com.yangsong.lizhang.ui.viewmodel.ContactsViewModel
@@ -159,102 +162,125 @@ fun ContactsContent(
     val busy = state.isDeleting || state.isPreparingDelete
     val focusManager = LocalFocusManager.current
     var menuExpanded by remember { mutableStateOf(initiallyExpanded) }
+    val menuVisible = menuExpanded && !state.isSelectionMode
     LaunchedEffect(state.isSelectionMode) { if (state.isSelectionMode) menuExpanded = false }
-    BackHandler(menuExpanded && !state.isSelectionMode) { menuExpanded = false }
+    BackHandler(menuVisible) { menuExpanded = false }
     Box(Modifier.fillMaxSize()) {
-    AppScaffold(
-        modifier = Modifier.hazeSource(hazeState),
-        topBar = {
-            CompositionLocalProvider(LocalBrightGradientHeader provides true,
-                LocalContentColor provides gradientHeaderColor()) {
-            if (state.isSelectionMode) {
-                Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    GlassTextButton(onExitSelection, enabled = !busy) { Text(stringResource(R.string.action_cancel)) }
-                    Text(stringResource(R.string.contact_bulk_selected, state.selectedContactIds.size),
-                        Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-                    GlassTextButton(onSelectAllVisible, enabled = !busy && !state.isLoading && !state.error && state.contacts.isNotEmpty()) {
-                        Text(stringResource(R.string.contact_bulk_select_all))
-                    }
-                }
-            } else AppTopBar(stringResource(R.string.nav_contacts), action = {
-                GlassTextButton({ menuExpanded = false; focusManager.clearFocus(); onEnterSelection() }) {
-                    Text(stringResource(R.string.contact_bulk_manage))
-                }
-            })
-            }
-        },
-        bottomBar = {
-            if (state.isSelectionMode) GlassSurface {
-                Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp)) {
-                    GlassTextButton(onClearSelection, enabled = !busy && state.selectedContactIds.isNotEmpty()) {
-                        Text(stringResource(R.string.contact_bulk_clear))
-                    }
-                    GlassButton(onRequestDelete, enabled = !busy && state.selectedContactIds.isNotEmpty(),
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                    ) {
-                        if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        else Text(androidx.compose.ui.res.pluralStringResource(R.plurals.contact_bulk_delete_action, state.selectedContactIds.size, state.selectedContactIds.size))
-                    }
-                }
-            }
-        },
-    ) { padding ->
-        LazyColumn(
-            Modifier.fillMaxSize().padding(padding).testTag("联系人列表"),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp,
-                bottom = if (state.isSelectionMode) 24.dp else GlassTokens.ListBottomClearance),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            item { GlassSearchBar(state.query, onQueryChange, stringResource(R.string.contact_search_hint)) }
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GlassChip(state.sort == ContactSort.RECENT, { onSortChange(ContactSort.RECENT) },
-                        { Text(stringResource(R.string.contact_sort_recent)) })
-                    GlassChip(state.sort == ContactSort.NAME, { onSortChange(ContactSort.NAME) },
-                        { Text(stringResource(R.string.contact_sort_name)) })
-                }
-            }
-            when {
-                state.isLoading -> item { Box(Modifier.height(220.dp)) { LoadingState() } }
-                state.error -> item { ErrorState(onRetry) }
-                state.contacts.isEmpty() -> item { EmptyState(
-                    if (state.query.isBlank()) stringResource(R.string.contact_empty) else stringResource(R.string.contact_no_result),
-                    image = R.drawable.page_contacts_cat,
-                ) }
-                else -> items(state.contacts, key = { it.contact.id }, contentType = { "联系人" }) { item ->
-                    GlassCard(Modifier.fillMaxWidth()) {
-                        Box(Modifier.padding(horizontal = 14.dp)) {
-                            if (state.isSelectionMode) Row(verticalAlignment = Alignment.CenterVertically) {
-                                GlassCheckbox(item.contact.id in state.selectedContactIds,
-                                    onCheckedChange = { onToggleContact(item.contact.id) }, enabled = !busy)
-                                Box(Modifier.weight(1f)) {
-                                    val masked = item.copy(contact = item.contact.copy(phone = item.contact.phone?.let(ContactImportRules::maskPhone)))
-                                    ContactListItem(masked, enabled = !busy) { onToggleContact(item.contact.id) }
+        AppScaffold(
+            modifier = Modifier.hazeSource(hazeState),
+            topBar = {
+                CompositionLocalProvider(LocalBrightGradientHeader provides true,
+                    LocalContentColor provides gradientHeaderColor()) {
+                    Crossfade(state.isSelectionMode, animationSpec = tween(140), label = "联系人管理标题") { managing ->
+                        if (managing) {
+                            val canSelect = state.isSelectionMode && !busy
+                            Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                GlassTextButton(onExitSelection, enabled = canSelect) { Text(stringResource(R.string.action_cancel)) }
+                                Text(stringResource(R.string.contact_bulk_selected, state.selectedContactIds.size),
+                                    Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                                GlassTextButton(onSelectAllVisible, enabled = canSelect && !state.isLoading && !state.error && state.contacts.isNotEmpty()) {
+                                    Text(stringResource(R.string.contact_bulk_select_all))
                                 }
-                            } else ContactListItem(item) { onContactClick(item.contact.id) }
+                            }
+                        } else AppTopBar(stringResource(R.string.nav_contacts), action = {
+                            GlassTextButton({ menuExpanded = false; focusManager.clearFocus(); onEnterSelection() },
+                                enabled = !state.isSelectionMode) {
+                                Text(stringResource(R.string.contact_bulk_manage))
+                            }
+                        })
+                    }
+                }
+            },
+            bottomBar = {
+                LedgerVisibility(state.isSelectionMode) {
+                    val canAct = state.isSelectionMode && !busy && state.selectedContactIds.isNotEmpty()
+                    GlassSurface {
+                        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp)) {
+                            GlassTextButton(onClearSelection, enabled = canAct) {
+                                Text(stringResource(R.string.contact_bulk_clear))
+                            }
+                            GlassButton(onRequestDelete, enabled = canAct,
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                            ) {
+                                if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                                else Text(androidx.compose.ui.res.pluralStringResource(R.plurals.contact_bulk_delete_action, state.selectedContactIds.size, state.selectedContactIds.size))
+                            }
+                        }
+                    }
+                }
+            },
+        ) { padding ->
+            LazyColumn(
+                Modifier.fillMaxSize().padding(padding).testTag("联系人列表"),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp,
+                    bottom = if (state.isSelectionMode) 24.dp else GlassTokens.ListBottomClearance),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                item(key = "联系人搜索", contentType = "搜索") { GlassSearchBar(state.query, onQueryChange, stringResource(R.string.contact_search_hint)) }
+                item(key = "联系人排序", contentType = "排序") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GlassChip(state.sort == ContactSort.RECENT, { onSortChange(ContactSort.RECENT) },
+                            { Text(stringResource(R.string.contact_sort_recent)) })
+                        GlassChip(state.sort == ContactSort.NAME, { onSortChange(ContactSort.NAME) },
+                            { Text(stringResource(R.string.contact_sort_name)) })
+                    }
+                }
+                when {
+                    state.isLoading -> item(key = "联系人加载") { Box(Modifier.height(220.dp)) { LoadingState() } }
+                    state.error -> item(key = "联系人加载失败") { ErrorState(onRetry) }
+                    state.contacts.isEmpty() -> item(key = "联系人为空") {
+                        Box(Modifier.ledgerItemMotion(this)) {
+                            EmptyState(
+                                if (state.query.isBlank()) stringResource(R.string.contact_empty) else stringResource(R.string.contact_no_result),
+                                image = R.drawable.page_contacts_cat,
+                            )
+                        }
+                    }
+                    else -> items(state.contacts, key = { it.contact.id }, contentType = { "联系人" }) { item ->
+                        val id = item.contact.id
+                        val selected = if (state.isSelectionMode) id in state.selectedContactIds else null
+                        val onClick = if (state.isSelectionMode) onToggleContact else onContactClick
+                        GlassCard(Modifier.fillMaxWidth().ledgerItemMotion(this)) {
+                            ContactListItem(item, enabled = !busy, selected = selected) { onClick(id) }
                         }
                     }
                 }
             }
         }
-    }
-    if (menuExpanded && !state.isSelectionMode) {
-        Box(Modifier.fillMaxSize().testTag("关闭联系人菜单遮罩").clickable(
-            interactionSource = remember { MutableInteractionSource() }, indication = null,
-            onClickLabel = stringResource(R.string.menu_close),
-        ) { menuExpanded = false })
-    }
-    if (!state.isSelectionMode) {
-        Box(Modifier.align(Alignment.BottomEnd).navigationBarsPadding()
-            .padding(end = 20.dp, bottom = GlassTokens.BottomClearance)
-            .featureGuideTarget(FeatureGuideTarget.CONTACTS_PAGE)) {
-            GlassActionMenu(menuExpanded, { focusManager.clearFocus(); menuExpanded = !menuExpanded }, { menuExpanded = false },
-                listOf(GlassAction(stringResource(R.string.contact_import_menu), LiZhangIcons.ContactRound, onImportContacts),
-                    GlassAction(stringResource(R.string.contact_add_manual), LiZhangIcons.UserRoundPlus, onAddContact)), hazeState = hazeState)
+        if (menuVisible) {
+            Box(Modifier.fillMaxSize().testTag("关闭联系人菜单遮罩").clickable(
+                interactionSource = remember { MutableInteractionSource() }, indication = null,
+                onClickLabel = stringResource(R.string.menu_close),
+            ) { menuExpanded = false })
         }
-    }
+        AnimatedVisibility(
+            visible = !state.isSelectionMode,
+            modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding()
+                .padding(end = 20.dp, bottom = GlassTokens.BottomClearance),
+            enter = fadeIn(tween(140)), exit = fadeOut(tween(100)),
+        ) {
+            val target = if (state.isSelectionMode) Modifier.clearAndSetSemantics {}
+                else Modifier.featureGuideTarget(FeatureGuideTarget.CONTACTS_PAGE)
+            Box(target) {
+                GlassActionMenu(
+                    expanded = menuVisible,
+                    onToggle = {
+                        if (!state.isSelectionMode) {
+                            focusManager.clearFocus()
+                            menuExpanded = !menuExpanded
+                        }
+                    },
+                    onDismiss = { menuExpanded = false },
+                    actions = listOf(
+                        GlassAction(stringResource(R.string.contact_import_menu), LiZhangIcons.ContactRound) { if (menuVisible) onImportContacts() },
+                        GlassAction(stringResource(R.string.contact_add_manual), LiZhangIcons.UserRoundPlus) { if (menuVisible) onAddContact() },
+                    ),
+                    hazeState = hazeState,
+                )
+            }
+        }
     }
     state.deletePreview?.let { preview ->
         val hasRecords = preview.giftRecordCount > 0

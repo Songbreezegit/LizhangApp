@@ -6,9 +6,9 @@
 
 ## 下载与安装
 
-当前版本为 **v1.0.0**，支持 **Android 8.0 及以上**。
+支持 **Android 8.0 及以上**。当前正式版及校验信息以[官网下载页](https://lizhang.songisle.xyz/download/)为准。
 
-在官网下载页选择「下载 Android 版」，下载后按照系统提示安装。安装包的版本、大小和 SHA-256 校验值可在下载页或 GitHub 发行记录中查看。
+在官网下载页选择「下载 Android 版」，下载后按照系统提示安装。已使用正式版的用户可直接覆盖安装。
 
 ## 主要功能
 
@@ -57,6 +57,8 @@ APP 备案号：渝ICP备2026025309号-2A
 ```powershell
 .\gradlew.bat :app:testDebugUnitTest :app:lintDebug
 ```
+
+列表、搜索和统计的基准与复测方法见[性能和动效记录](docs/performance/记录联系人与统计动效.md)。
 
 协作要求见 [AGENTS.md](AGENTS.md)，官网构建方式见 [官网说明](website/README.md)。
 
